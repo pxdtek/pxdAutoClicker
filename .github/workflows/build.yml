@@ -28,10 +28,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Publish failed." }
 
       - name: Self-test
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $log = Join-Path $env:RUNNER_TEMP 'selftest.txt'
-          $p = Start-Process out\pxdAutoClicker\pxdAutoClicker.exe -ArgumentList '--self-test' -RedirectStandardOutput $log -PassThru -Wait
+          $p = Start-Process out\pxdAutoClicker\pxdAutoClicker.exe -ArgumentList '--self-test' -RedirectStandardOutput $log -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Get-Content $log | ForEach-Object { Write-Host $_ }; Write-Host "::error title=self-test::stopped after 4 minutes; last line: $(Get-Content $log -Tail 1)"; throw "The self-test hung." }
           $lines = Get-Content $log
           $lines | ForEach-Object { Write-Host $_ }
           $lines | Where-Object { $_ -like 'FAIL *' } | ForEach-Object { Write-Host "::error title=self-test::$_" }
