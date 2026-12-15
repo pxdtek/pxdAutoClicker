@@ -15,6 +15,8 @@ static class App
     public const string Id = "pxdAutoClicker";
     public const string Repo = "pxdtek/pxdAutoClicker";
     public const string UpdateAsset = @"^pxdAutoClicker-.*-win-x64\.zip$";
+    /// <summary>%APPDATA%\pxdAutoClicker: Send feedback remembers its tickets here (settings live in the registry).</summary>
+    public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Id);
 
     public static void Run(string[] args)
     {
@@ -23,6 +25,7 @@ static class App
         if (single == null) return;
         // First start after the rename: settings, "Start with Windows" and the Toolkit file move to the new name.
         pxdMigrate.Run();
+        pxdStandard.pxdFeedbackCore.Configure(DataDir, pxdUpdate.ThisVersion());
         ApplicationConfiguration.Initialize();
         Application.Run(new ClickerForm(single.ShowRequest));
     }
@@ -1010,6 +1013,7 @@ class ClickerForm : Form
     readonly Button btn = new() { Text = "Start", Width = 120, Height = 36 };
     readonly Label status = new() { AutoSize = false, Text = "Stopped", TextAlign = ContentAlignment.MiddleLeft };
     readonly Button btnExit = new() { Text = "Exit", Width = 70, Height = 36 };
+    readonly Button btnFeedback = new() { Text = "?", Width = 36, Height = 36 };
     CancellationTokenSource? cts;
     long clicks;
 
@@ -1111,11 +1115,7 @@ class ClickerForm : Form
         tray.ContextMenuStrip = new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("Show", null, (_, _) => RestoreFromTray());
         // pxd App Standard rule 7: report a problem or idea to pxd support, which opens a ticket to follow
-        tray.ContextMenuStrip.Items.Add("Send feedback…", null, (_, _) =>
-        {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pxdtek.com/support") { UseShellExecute = true })?.Dispose(); }
-            catch (Exception e) { status.Text = "Couldn't open pxdtek.com/support: " + e.Message; }
-        });
+        tray.ContextMenuStrip.Items.Add("Send feedback…", null, (_, _) => { RestoreFromTray(); FeedbackForm.Open(this); });
         tray.ContextMenuStrip.Items.Add("Exit", null, (_, _) => ExitApp());
         tray.DoubleClick += (_, _) => RestoreFromTray();
         // without a tray icon, minimizing keeps the window on the taskbar instead of hiding it
@@ -1144,8 +1144,12 @@ class ClickerForm : Form
         btn.Left = 14; btn.Top = y + 6; btn.Click += (_, _) => Toggle();
         btnExit.Left = 380 - 14 - btnExit.Width; btnExit.Top = y + 6; btnExit.Click += (_, _) => ExitApp();
         pxdTheme.RaisedButton(btnExit);
-        status.Bounds = new Rectangle(btn.Right + 12, y + 6, btnExit.Left - btn.Right - 18, 36); // wraps to two lines if needed
-        body.Controls.Add(btn); body.Controls.Add(status); body.Controls.Add(btnExit);
+        // Send feedback (pxd App Standard rule 7): a small "?" beside Exit, and the tray menu
+        btnFeedback.Left = btnExit.Left - 6 - btnFeedback.Width; btnFeedback.Top = y + 6; btnFeedback.Click += (_, _) => FeedbackForm.Open(this);
+        pxdTheme.RaisedButton(btnFeedback);
+        new ToolTip().SetToolTip(btnFeedback, "Send feedback: report a problem, ask a question or suggest an idea");
+        status.Bounds = new Rectangle(btn.Right + 12, y + 6, btnFeedback.Left - btn.Right - 18, 36); // wraps to two lines if needed
+        body.Controls.Add(btn); body.Controls.Add(status); body.Controls.Add(btnFeedback); body.Controls.Add(btnExit);
 
         HandleCreated += (_, _) =>
         {
@@ -1818,6 +1822,18 @@ static class SelfTest
         Check(ClickerForm.StartupState(true, false, autostart: false) == (true, false), "plain launch: hold restored, window always shown");
 
         UpdateChecks(Check);
+
+        // Send feedback (rule 7): the window builds and lays out, diagnostics read, and a ticket goes to a stand-in desk
+        try
+        {
+            ApplicationConfiguration.Initialize();
+            using (var f = new FeedbackForm()) { f.CreateControl(); Check(f.ClientSize.Height > 400, $"Send feedback window lays out ({f.ClientSize.Width}x{f.ClientSize.Height})"); }
+            Check(FeedbackForm.Diagnostics().Length > 0, "Send feedback: diagnostics are the settings in the registry");
+        }
+        catch (Exception ex) { Check(false, "Send feedback window: " + ex.Message); }
+        pxdStandard.pxdFeedbackCore.Configure(App.DataDir, pxdUpdate.ThisVersion());
+        var feedback = pxdStandard.pxdFeedbackCore.SelfTest(FeedbackForm.AppName, Path.Combine(Path.GetTempPath(), App.Id + ".SelfTest-feedback"));
+        Check(feedback.Ok, "Send feedback: " + feedback.Detail);
 
         Console.WriteLine(failed == 0 ? "All self-tests passed." : $"{failed} self-test(s) failed.");
         return failed;
