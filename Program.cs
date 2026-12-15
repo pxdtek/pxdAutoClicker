@@ -1110,6 +1110,12 @@ class ClickerForm : Form
         });
         tray.ContextMenuStrip = new ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("Show", null, (_, _) => RestoreFromTray());
+        // pxd App Standard rule 7: report a problem or idea to pxd support, which opens a ticket to follow
+        tray.ContextMenuStrip.Items.Add("Send feedback…", null, (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pxdtek.com/support") { UseShellExecute = true })?.Dispose(); }
+            catch (Exception e) { status.Text = "Couldn't open pxdtek.com/support: " + e.Message; }
+        });
         tray.ContextMenuStrip.Items.Add("Exit", null, (_, _) => ExitApp());
         tray.DoubleClick += (_, _) => RestoreFromTray();
         // without a tray icon, minimizing keeps the window on the taskbar instead of hiding it
